@@ -689,7 +689,9 @@ pga_write_time <- function(con, t0) {
 pga_progress <- function(session, id, value, title = NULL) {
   tryCatch(shinyWidgets::updateProgressBar(session, id, value = value, title = title),
            error = function(e) invisible(NULL))
+  invisible(NULL)
 }
+
 
 # Screen notification for modules whose output is a zip or has no progress bar:
 # "Writing" while the files are produced, then "Done in <time> - file written".
@@ -701,7 +703,7 @@ pga_notify_done <- function(id, t0) {
     if (!is.null(id)) shiny::removeNotification(id)
     shiny::showNotification(sprintf("Done in %s - file written.",
                                     pga_fmt_duration(difftime(Sys.time(), t0, units = "secs"))),
-                            type = "message", duration = NULL)
+                            type = "message", duration = 10)
   }, error = function(e) NULL)
 }
 # Appends the "Computation time" line to a text file that is already written.

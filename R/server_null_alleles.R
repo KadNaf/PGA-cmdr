@@ -113,9 +113,9 @@ server_null_alleles <- function(id, rv) {
 
     observe({
       markers <- markers_r(); pops <- pops_r()
-      updateSelectInput(session,"fl_locus",choices=c("All loci"="all",stats::setNames(markers,markers)),selected="all")
-      updateSelectInput(session,"fl_pop1", choices=c("All pairs"="all",stats::setNames(pops,pops)),selected="all")
-      updateSelectInput(session,"fl_pop2", choices=c("All pairs"="all",stats::setNames(pops,pops)),selected="all")
+      updateSelectizeInput(session,"fl_locus",choices=c("All loci"="all",stats::setNames(markers,markers)),selected="all",server=TRUE)
+      updateSelectizeInput(session,"fl_pop1", choices=c("All pairs"="all",stats::setNames(pops,pops)),selected="all",server=TRUE)
+      updateSelectizeInput(session,"fl_pop2", choices=c("All pairs"="all",stats::setNames(pops,pops)),selected="all",server=TRUE)
     })
 
     # ??????????????????????????????????????????????????????????????????????????
@@ -1844,7 +1844,7 @@ server_null_alleles <- function(id, rv) {
         zip::zip(zipfile = file, files = basename(all_files), root = tmpdir)
         removeNotification(id)
         showNotification(sprintf("Done in %s - files written.", pga_fmt_duration(difftime(Sys.time(), t0, units = "secs"))),
-                         type = "message", duration = NULL)
+                         type = "message", duration = 10)
       }
     )
 
