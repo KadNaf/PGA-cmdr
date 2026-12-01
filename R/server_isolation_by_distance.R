@@ -885,7 +885,7 @@ server_isolation_by_distance <- function(id, rv) {
       d <- do.call(rbind, lapply(r$selected, function(k) {
         s <- r$stats[[k]]
         p_pos <- s$p_pos; p_neg <- s$p_neg
-        p_2sided <- if (is.na(p_pos) || is.na(p_neg)) NA_real_ else min(2 * min(p_pos, p_neg), 1)
+        p_2sided <- if (is.na(p_pos) || is.na(p_neg)) NA_real_ else min(p_pos, p_neg) + 1 - max(p_pos, p_neg)
         data.frame(
           Statistic = .mantel_out_label(k),
           X         = s$x_label,
