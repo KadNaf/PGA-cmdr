@@ -121,3 +121,11 @@ na_boot_indiv_cpp <- function(G, base, nullhomo, B, seed, n_threads) {
     .Call(`_pgacmdr_na_boot_indiv_cpp`, G, base, nullhomo, B, seed, n_threads)
 }
 
+na_fst_pairwise_cpp <- function(P, L, A, off, nir, nic, gfo, hii, pf, rd) {
+    .Call(`_pgacmdr_na_fst_pairwise_cpp`, P, L, A, off, nir, nic, gfo, hii, pf, rd)
+}
+
+na_dc_pairwise_cpp <- function(P, L, A, off, ni_r, ni_c, nga, gfo, pf, rd) {
+    .Call(`_pgacmdr_na_dc_pairwise_cpp`, P, L, A, off, ni_r, ni_c, nga, gfo, pf, rd)
+}
+

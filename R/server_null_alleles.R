@@ -137,15 +137,12 @@ server_null_alleles <- function(id, rv) {
     # Suggestion only - derived from the data itself (does any population at
     # this locus actually contain a literal 999999/999999-style genotype?).
     locus_autodetect_r <- reactive({
-      em_res  <- em_results_r()
+      # em_freena() called with its default treatment ("absent") always returns
+      # n_null_homo = 0, so the suggestion has always been "absent" for every
+      # locus. It is set directly here, without running the EM algorithm on all
+      # loci just to display the radio buttons (this froze the page with 1000 loci).
       markers <- markers_r()
-      treats <- sapply(markers, function(loc) {
-        ee <- em_res[[loc]]
-        if (length(ee) &&
-            any(vapply(ee, function(e) isTRUE(e$n_null_homo > 0L), logical(1))))
-          "null_homo" else "absent"
-      })
-      stats::setNames(treats, markers)
+      stats::setNames(rep("absent", length(markers)), markers)
     })
 
     # The value actually used everywhere downstream: the user's radio-button
@@ -377,27 +374,39 @@ server_null_alleles <- function(id, rv) {
         hf_q, meta_q, hi_q, mi_q, hl_q, pop_q))
     })
 
+    # Genotypes of every locus x population cell, obtained in ONE pass
+    # (split on a combined integer key). The previous version scanned the whole
+    # long table once per cell (loci x populations scans), which blocked the
+    # application for hours with ~1000 loci.
+    .em_all_cells <- function(raw, markers, pops, base, treats = NULL) {
+      nM <- length(markers); nP <- length(pops)
+      key <- (match(raw$Marker, markers) - 1L) * nP + match(raw$Population, pops)
+      cells <- split(raw$gt, factor(key, levels = seq_len(nM * nP)))
+      empty <- list(rd=0.0, pfreq=numeric(0), genefreq_obs=numeric(0),
+                    H_ii=numeric(0), H_iX=numeric(0), N=0L, efpop=0L,
+                    n_absent=0L, n_null_homo=0L, alleles=integer(0),
+                    n_valid_geno=0L, treat="absent")
+      em_res <- vector("list", nM); names(em_res) <- markers
+      for (mi in seq_len(nM)) {
+        loc <- markers[mi]
+        treat <- if (is.null(treats)) "absent" else as.character(treats[loc] %||% "absent")
+        el <- vector("list", nP); names(el) <- pops
+        for (pj in seq_len(nP)) {
+          gts <- cells[[(mi - 1L) * nP + pj]]
+          el[[pj]] <- if (length(gts) == 0L) empty else em_freena(gts, base, treat)
+        }
+        em_res[[mi]] <- el
+      }
+      em_res
+    }
+
     em_results_r <- reactive({
       db_ready()
       raw        <- raw_data_r()
       if (nrow(raw) == 0L) return(list())
       base       <- as.integer(base_r())
       markers    <- markers_r(); pops <- pops_r()
-      em_res <- list()
-      for (loc in markers) {
-        em_res[[loc]] <- list()
-        for (pop in pops) {
-          gts <- raw$gt[raw$Marker == loc & raw$Population == pop]
-          em_res[[loc]][[pop]] <-
-            if (length(gts) == 0L)
-              list(rd=0.0, pfreq=numeric(0), genefreq_obs=numeric(0),
-                   H_ii=numeric(0), H_iX=numeric(0), N=0L, efpop=0L,
-                   n_absent=0L, n_null_homo=0L, alleles=integer(0),
-                   n_valid_geno=0L, treat="absent")
-            else
-              em_freena(gts, base)
-        }
-      }
+      em_res <- .em_all_cells(raw, markers, pops, base)
       em_res
     })
 
@@ -460,89 +469,69 @@ server_null_alleles <- function(id, rv) {
     # ??????????????????????????????????????????????????????????????????????????
     #  PAIRWISE FST (raw + ENA)
     # ??????????????????????????????????????????????????????????????????????????
+    # Dense arrays of the EM results, handed to the C++ pairwise engines
+    # (same values as em_res, laid out flat: see src/na_pairwise.cpp).
+    .na_flat_inputs <- function(em_res) {
+      markers <- names(em_res); pops <- names(em_res[[markers[1]]])
+      P <- length(pops); L <- length(markers)
+      A <- integer(L); alle <- vector("list", L)
+      nir <- nic <- nga <- matrix(0L, L, P); rd <- matrix(0.0, L, P)
+      for (li in seq_len(L)) {
+        em_loc <- em_res[[markers[li]]]
+        alle[[li]] <- sort(unique(unlist(lapply(em_loc, function(e) e$alleles))))
+        A[li] <- length(alle[[li]])
+        for (pj in seq_len(P)) {
+          e <- em_loc[[pj]]
+          nir[li, pj] <- as.integer(max(0L, e$efpop - e$n_absent - e$n_null_homo))
+          nic[li, pj] <- as.integer(max(0L, e$efpop - e$n_absent))
+          nga[li, pj] <- length(e$genefreq_obs)
+          rd[li, pj]  <- e$rd
+        }
+      }
+      off <- c(0L, cumsum(A))[seq_len(L)]
+      tot <- sum(A)
+      gfo <- hii <- pf <- numeric(tot * P)
+      for (li in seq_len(L)) {
+        if (A[li] == 0L) next
+        em_loc <- em_res[[markers[li]]]; ac <- as.character(alle[[li]])
+        for (pj in seq_len(P)) {
+          e <- em_loc[[pj]]
+          idx <- (off[li] + seq_len(A[li]) - 1L) * P + pj
+          m1 <- match(ac, names(e$genefreq_obs)); gfo[idx] <- ifelse(is.na(m1), 0.0, e$genefreq_obs[m1])
+          m2 <- match(ac, names(e$H_ii));         hii[idx] <- ifelse(is.na(m2), 0.0, e$H_ii[m2])
+          m3 <- match(ac, names(e$pfreq));        pf[idx]  <- ifelse(is.na(m3), 0.0, e$pfreq[m3])
+        }
+      }
+      list(P = P, L = L, A = A, off = off, nir = nir, nic = nic, nga = nga,
+           gfo = gfo, hii = hii, pf = pf, rd = rd, markers = markers, pops = pops)
+    }
+
     compute_fst_pairwise <- function(em_res) {
       markers <- names(em_res); pops <- names(em_res[[markers[1]]]); n_pops <- length(pops)
       if (n_pops < 2L) return(list(matrix_raw=NULL,matrix_ena=NULL,long=data.frame(),
                                    s1_raw=NULL,s3_raw=NULL,s1_ena=NULL,s3_ena=NULL,pairs=NULL))
-      pairs   <- combn(pops,2,simplify=FALSE); n_pairs <- length(pairs)
-      s12p  <- matrix(0.0,n_pops,n_pops,dimnames=list(pops,pops))
-      s32p  <- matrix(0.0,n_pops,n_pops,dimnames=list(pops,pops))
-      s12pc <- matrix(0.0,n_pops,n_pops,dimnames=list(pops,pops))
-      s32pc <- matrix(0.0,n_pops,n_pops,dimnames=list(pops,pops))
-      # Per-locus accumulators for bootstrap
-      s1_raw_ml <- matrix(0.0,n_pairs,length(markers))
-      s3_raw_ml <- matrix(0.0,n_pairs,length(markers))
-      s1_ena_ml <- matrix(0.0,n_pairs,length(markers))
-      s3_ena_ml <- matrix(0.0,n_pairs,length(markers))
-
-      for (li in seq_along(markers)) {
-        loc <- markers[li]; em_loc <- em_res[[loc]]
-        alleles_obs <- sort(unique(unlist(lapply(em_loc, function(e) e$alleles))))
-        for (ii in seq_len(n_pops-1L)) {
-          for (jj in seq(ii+1L,n_pops)) {
-            pi_n <- pops[ii]; pj_n <- pops[jj]
-            ei <- em_loc[[pi_n]]; ej <- em_loc[[pj_n]]
-            ni_ri <- max(0L,ei$efpop-ei$n_absent-ei$n_null_homo)
-            ni_rj <- max(0L,ej$efpop-ej$n_absent-ej$n_null_homo)
-            ni_ci <- max(0L,ei$efpop-ei$n_absent)
-            ni_cj <- max(0L,ej$efpop-ej$n_absent)
-            N_r   <- ni_ri+ni_rj; N2_r <- ni_ri^2+ni_rj^2
-            N_c   <- ni_ci+ni_cj; N2_c <- ni_ci^2+ni_cj^2
-            nc_r  <- if (N_r>0&&ni_ri>0&&ni_rj>0) (N_r-N2_r/N_r) else 0.0
-            nc_c  <- if (N_c>0&&ni_ci>0&&ni_cj>0) (N_c-N2_c/N_c) else 0.0
-            pi_idx <- which(sapply(pairs, function(p) p[1]==pi_n && p[2]==pj_n))
-            for (a in alleles_obs) {
-              a_chr <- as.character(a)
-              if (nc_r > 0) {
-                pd <- list(
-                  list(ni=ni_ri, nA=(if(a_chr %in% names(ei$genefreq_obs)) ei$genefreq_obs[[a_chr]] else 0.0)*2L*ni_ri,
-                       AA=if(a_chr %in% names(ei$H_ii)) ei$H_ii[[a_chr]] else 0L, AA_corr=0.0),
-                  list(ni=ni_rj, nA=(if(a_chr %in% names(ej$genefreq_obs)) ej$genefreq_obs[[a_chr]] else 0.0)*2L*ni_rj,
-                       AA=if(a_chr %in% names(ej$H_ii)) ej$H_ii[[a_chr]] else 0L, AA_corr=0.0))
-                cmp <- weir_components_allele(pd, use_corr=FALSE)
-                s12p[ii,jj] <- s12p[ii,jj]+cmp$s2P*nc_r
-                s32p[ii,jj] <- s32p[ii,jj]+(cmp$s2P+cmp$s2I+cmp$s2G)*nc_r
-                if (length(pi_idx)==1) {
-                  s1_raw_ml[pi_idx,li] <- s1_raw_ml[pi_idx,li]+cmp$s2P*nc_r
-                  s3_raw_ml[pi_idx,li] <- s3_raw_ml[pi_idx,li]+(cmp$s2P+cmp$s2I+cmp$s2G)*nc_r
-                }
-              }
-              if (nc_c > 0) {
-                pf_i <- if(a_chr %in% names(ei$pfreq)) ei$pfreq[[a_chr]] else 0.0
-                pf_j <- if(a_chr %in% names(ej$pfreq)) ej$pfreq[[a_chr]] else 0.0
-                AA_i <- if(a_chr %in% names(ei$H_ii)) ei$H_ii[[a_chr]] else 0L
-                AA_j <- if(a_chr %in% names(ej$H_ii)) ej$H_ii[[a_chr]] else 0L
-                di   <- pf_i+2.0*ei$rd; dj <- pf_j+2.0*ej$rd
-                pdc  <- list(
-                  list(ni=ni_ci, nA=pf_i*2L*ni_ci, AA=AA_i, AA_corr=if(AA_i>0&&di>0) AA_i*(pf_i/di) else 0.0),
-                  list(ni=ni_cj, nA=pf_j*2L*ni_cj, AA=AA_j, AA_corr=if(AA_j>0&&dj>0) AA_j*(pf_j/dj) else 0.0))
-                cmpc <- weir_components_allele(pdc, use_corr=TRUE)
-                s12pc[ii,jj] <- s12pc[ii,jj]+cmpc$s2P*nc_c
-                s32pc[ii,jj] <- s32pc[ii,jj]+(cmpc$s2P+cmpc$s2I+cmpc$s2G)*nc_c
-                if (length(pi_idx)==1) {
-                  s1_ena_ml[pi_idx,li] <- s1_ena_ml[pi_idx,li]+cmpc$s2P*nc_c
-                  s3_ena_ml[pi_idx,li] <- s3_ena_ml[pi_idx,li]+(cmpc$s2P+cmpc$s2I+cmpc$s2G)*nc_c
-                }
-              }
-            }
-          }
-        }
-      }
-      mat_raw <- matrix(NA_real_,n_pops,n_pops,dimnames=list(pops,pops))
-      mat_ena <- matrix(NA_real_,n_pops,n_pops,dimnames=list(pops,pops))
-      for (ii in seq_len(n_pops-1L)) for (jj in seq(ii+1L,n_pops)) {
+      pairs <- combn(pops,2,simplify=FALSE)
+      f <- .na_flat_inputs(em_res)
+      r <- na_fst_pairwise_cpp(f$P, f$L, f$A, f$off, f$nir, f$nic, f$gfo, f$hii, f$pf, f$rd)
+      dn <- list(pops, pops)
+      s12p <- r$s12p; s32p <- r$s32p; s12pc <- r$s12pc; s32pc <- r$s32pc
+      dimnames(s12p) <- dimnames(s32p) <- dimnames(s12pc) <- dimnames(s32pc) <- dn
+      mat_raw <- matrix(NA_real_,n_pops,n_pops,dimnames=dn)
+      mat_ena <- matrix(NA_real_,n_pops,n_pops,dimnames=dn)
+      pi_v <- pj_v <- integer(0)
+      for (ii in seq_len(n_pops-1L)) { pi_v <- c(pi_v, rep(ii, n_pops-ii)); pj_v <- c(pj_v, seq(ii+1L, n_pops)) }
+      for (k in seq_along(pi_v)) {
+        ii <- pi_v[k]; jj <- pj_v[k]
         mat_raw[jj,ii] <- if (s32p[ii,jj] >0) s12p[ii,jj] /s32p[ii,jj]  else NA_real_
         mat_ena[jj,ii] <- if (s32pc[ii,jj]>0) s12pc[ii,jj]/s32pc[ii,jj] else NA_real_
       }
-      long_rows <- list()
-      for (ii in seq_len(n_pops-1L)) for (jj in seq(ii+1L,n_pops))
-        long_rows[[length(long_rows)+1L]] <- data.frame(
-          Pop1=pops[ii], Pop2=pops[jj],
-          FST_raw=round(mat_raw[jj,ii],6), FST_ENA=round(mat_ena[jj,ii],6),
-          stringsAsFactors=FALSE)
-      list(matrix_raw=mat_raw, matrix_ena=mat_ena, long=do.call(rbind,long_rows),
-           s1_raw=s1_raw_ml, s3_raw=s3_raw_ml,
-           s1_ena=s1_ena_ml, s3_ena=s3_ena_ml,
+      long <- data.frame(
+        Pop1=pops[pi_v], Pop2=pops[pj_v],
+        FST_raw=round(mat_raw[cbind(pj_v,pi_v)],6), FST_ENA=round(mat_ena[cbind(pj_v,pi_v)],6),
+        stringsAsFactors=FALSE)
+      list(matrix_raw=mat_raw, matrix_ena=mat_ena, long=long,
+           s1_raw=r$s1_raw_ml, s3_raw=r$s3_raw_ml,
+           s1_ena=r$s1_ena_ml, s3_ena=r$s3_ena_ml,
            pairs=pairs, markers=markers)
     }
 
@@ -553,53 +542,28 @@ server_null_alleles <- function(id, rv) {
       markers <- names(em_res); pops <- names(em_res[[markers[1]]]); n_pops <- length(pops)
       if (n_pops < 2L) return(list(matrix_raw=NULL,matrix_ina=NULL,long=data.frame(),
                                    dc_raw=NULL,dc_ina=NULL,pairs=NULL))
-      pairs   <- combn(pops,2,simplify=FALSE); n_pairs <- length(pairs)
-      dc_sum_raw <- matrix(0.0,n_pops,n_pops,dimnames=list(pops,pops))
-      dc_sum_ina <- matrix(0.0,n_pops,n_pops,dimnames=list(pops,pops))
-      nloc_eff   <- matrix(length(markers),n_pops,n_pops,dimnames=list(pops,pops))
-      nloc_eff_c <- matrix(length(markers),n_pops,n_pops,dimnames=list(pops,pops))
-      dc_raw_ml  <- matrix(NA_real_,n_pairs,length(markers))
-      dc_ina_ml  <- matrix(NA_real_,n_pairs,length(markers))
-      for (li in seq_along(markers)) {
-        loc <- markers[li]; em_loc <- em_res[[loc]]
-        for (ii in seq_len(n_pops-1L)) {
-          for (jj in seq(ii+1L,n_pops)) {
-            ei <- em_loc[[pops[ii]]]; ej <- em_loc[[pops[jj]]]
-            ni_ri <- ei$efpop-ei$n_absent-ei$n_null_homo
-            ni_rj <- ej$efpop-ej$n_absent-ej$n_null_homo
-            ni_ci <- ei$efpop-ei$n_absent; ni_cj <- ej$efpop-ej$n_absent
-            pi_idx <- which(sapply(pairs, function(p) p[1]==pops[ii] && p[2]==pops[jj]))
-            if (ni_ri>0L&&ni_rj>0L&&length(ei$genefreq_obs)>0&&length(ej$genefreq_obs)>0) {
-              d_raw <- cs_distance(ei$genefreq_obs, ej$genefreq_obs)
-              if (!is.na(d_raw)) {
-                dc_sum_raw[jj,ii] <- dc_sum_raw[jj,ii]+d_raw
-                if (length(pi_idx)==1) dc_raw_ml[pi_idx,li] <- d_raw
-              } else nloc_eff[jj,ii] <- nloc_eff[jj,ii]-1L
-            } else nloc_eff[jj,ii] <- nloc_eff[jj,ii]-1L
-            if (ni_ci>0L&&ni_cj>0L) {
-              d_ina <- cs_distance(make_ina_freq(ei), make_ina_freq(ej))
-              if (!is.na(d_ina)) {
-                dc_sum_ina[jj,ii] <- dc_sum_ina[jj,ii]+d_ina
-                if (length(pi_idx)==1) dc_ina_ml[pi_idx,li] <- d_ina
-              } else nloc_eff_c[jj,ii] <- nloc_eff_c[jj,ii]-1L
-            } else nloc_eff_c[jj,ii] <- nloc_eff_c[jj,ii]-1L
-          }
-        }
-      }
-      mat_raw <- matrix(NA_real_,n_pops,n_pops,dimnames=list(pops,pops))
-      mat_ina <- matrix(NA_real_,n_pops,n_pops,dimnames=list(pops,pops))
-      for (ii in seq_len(n_pops-1L)) for (jj in seq(ii+1L,n_pops)) {
+      pairs <- combn(pops,2,simplify=FALSE)
+      f <- .na_flat_inputs(em_res)
+      r <- na_dc_pairwise_cpp(f$P, f$L, f$A, f$off, f$nir, f$nic, f$nga, f$gfo, f$pf, f$rd)
+      dn <- list(pops, pops)
+      dc_sum_raw <- r$sum_raw; dc_sum_ina <- r$sum_ina
+      nloc_eff <- r$nloc_eff; nloc_eff_c <- r$nloc_eff_c
+      dimnames(dc_sum_raw) <- dimnames(dc_sum_ina) <- dimnames(nloc_eff) <- dimnames(nloc_eff_c) <- dn
+      mat_raw <- matrix(NA_real_,n_pops,n_pops,dimnames=dn)
+      mat_ina <- matrix(NA_real_,n_pops,n_pops,dimnames=dn)
+      pi_v <- pj_v <- integer(0)
+      for (ii in seq_len(n_pops-1L)) { pi_v <- c(pi_v, rep(ii, n_pops-ii)); pj_v <- c(pj_v, seq(ii+1L, n_pops)) }
+      for (k in seq_along(pi_v)) {
+        ii <- pi_v[k]; jj <- pj_v[k]
         mat_raw[jj,ii] <- if(nloc_eff[jj,ii]  >0L) dc_sum_raw[jj,ii]/nloc_eff[jj,ii]   else NA_real_
         mat_ina[jj,ii] <- if(nloc_eff_c[jj,ii]>0L) dc_sum_ina[jj,ii]/nloc_eff_c[jj,ii] else NA_real_
       }
-      long_rows <- list()
-      for (ii in seq_len(n_pops-1L)) for (jj in seq(ii+1L,n_pops))
-        long_rows[[length(long_rows)+1L]] <- data.frame(
-          Pop1=pops[ii], Pop2=pops[jj],
-          DCSE_raw=round(mat_raw[jj,ii],6), DCSE_INA=round(mat_ina[jj,ii],6),
-          stringsAsFactors=FALSE)
-      list(matrix_raw=mat_raw, matrix_ina=mat_ina, long=do.call(rbind,long_rows),
-           dc_raw=dc_raw_ml, dc_ina=dc_ina_ml, pairs=pairs, markers=markers)
+      long <- data.frame(
+        Pop1=pops[pi_v], Pop2=pops[pj_v],
+        DCSE_raw=round(mat_raw[cbind(pj_v,pi_v)],6), DCSE_INA=round(mat_ina[cbind(pj_v,pi_v)],6),
+        stringsAsFactors=FALSE)
+      list(matrix_raw=mat_raw, matrix_ina=mat_ina, long=long,
+           dc_raw=r$dc_raw_ml, dc_ina=r$dc_ina_ml, pairs=pairs, markers=markers)
     }
 
     # ??????????????????????????????????????????????????????????????????????????
@@ -1062,21 +1026,7 @@ server_null_alleles <- function(id, rv) {
         #    and falls back to the "absent" formulas if a locus has no
         #    literal null-homozygote genotypes to treat as informative.
         setProgress(0.08, detail = "EM algorithm (null allele frequencies)...")
-        em_res <- list()
-        for (loc in markers) {
-          em_res[[loc]] <- list()
-          treat <- as.character(treats[loc] %||% "absent")
-          for (pop in pops) {
-            gts <- raw_df$gt[raw_df$Marker==loc & raw_df$Population==pop]
-            em_res[[loc]][[pop]] <-
-              if (length(gts)==0L)
-                list(rd=0.0,pfreq=numeric(0),genefreq_obs=numeric(0),
-                     H_ii=numeric(0),H_iX=numeric(0),N=0L,efpop=0L,
-                     n_absent=0L,n_null_homo=0L,alleles=integer(0),
-                     n_valid_geno=0L,treat="absent")
-              else em_freena(gts, base, treat)
-          }
-        }
+        em_res <- .em_all_cells(raw_df, markers, pops, base, treats)
 
         # 3. Global FST (with per-locus accumulators)
         setProgress(0.15, detail = "Global FST and FST-ENA...")

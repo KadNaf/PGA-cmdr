@@ -459,6 +459,46 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// na_fst_pairwise_cpp
+List na_fst_pairwise_cpp(int P, int L, IntegerVector A, IntegerVector off, IntegerMatrix nir, IntegerMatrix nic, NumericVector gfo, NumericVector hii, NumericVector pf, NumericMatrix rd);
+RcppExport SEXP _pgacmdr_na_fst_pairwise_cpp(SEXP PSEXP, SEXP LSEXP, SEXP ASEXP, SEXP offSEXP, SEXP nirSEXP, SEXP nicSEXP, SEXP gfoSEXP, SEXP hiiSEXP, SEXP pfSEXP, SEXP rdSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type P(PSEXP);
+    Rcpp::traits::input_parameter< int >::type L(LSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type A(ASEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type off(offSEXP);
+    Rcpp::traits::input_parameter< IntegerMatrix >::type nir(nirSEXP);
+    Rcpp::traits::input_parameter< IntegerMatrix >::type nic(nicSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type gfo(gfoSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type hii(hiiSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type pf(pfSEXP);
+    Rcpp::traits::input_parameter< NumericMatrix >::type rd(rdSEXP);
+    rcpp_result_gen = Rcpp::wrap(na_fst_pairwise_cpp(P, L, A, off, nir, nic, gfo, hii, pf, rd));
+    return rcpp_result_gen;
+END_RCPP
+}
+// na_dc_pairwise_cpp
+List na_dc_pairwise_cpp(int P, int L, IntegerVector A, IntegerVector off, IntegerMatrix ni_r, IntegerMatrix ni_c, IntegerMatrix nga, NumericVector gfo, NumericVector pf, NumericMatrix rd);
+RcppExport SEXP _pgacmdr_na_dc_pairwise_cpp(SEXP PSEXP, SEXP LSEXP, SEXP ASEXP, SEXP offSEXP, SEXP ni_rSEXP, SEXP ni_cSEXP, SEXP ngaSEXP, SEXP gfoSEXP, SEXP pfSEXP, SEXP rdSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type P(PSEXP);
+    Rcpp::traits::input_parameter< int >::type L(LSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type A(ASEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type off(offSEXP);
+    Rcpp::traits::input_parameter< IntegerMatrix >::type ni_r(ni_rSEXP);
+    Rcpp::traits::input_parameter< IntegerMatrix >::type ni_c(ni_cSEXP);
+    Rcpp::traits::input_parameter< IntegerMatrix >::type nga(ngaSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type gfo(gfoSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type pf(pfSEXP);
+    Rcpp::traits::input_parameter< NumericMatrix >::type rd(rdSEXP);
+    rcpp_result_gen = Rcpp::wrap(na_dc_pairwise_cpp(P, L, A, off, ni_r, ni_c, nga, gfo, pf, rd));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_pgacmdr_boot_subsamples_fst_cpp", (DL_FUNC) &_pgacmdr_boot_subsamples_fst_cpp, 2},
@@ -491,6 +531,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_pgacmdr_mantel_plus1_cpp", (DL_FUNC) &_pgacmdr_mantel_plus1_cpp, 3},
     {"_pgacmdr_na_stats_cpp", (DL_FUNC) &_pgacmdr_na_stats_cpp, 3},
     {"_pgacmdr_na_boot_indiv_cpp", (DL_FUNC) &_pgacmdr_na_boot_indiv_cpp, 6},
+    {"_pgacmdr_na_fst_pairwise_cpp", (DL_FUNC) &_pgacmdr_na_fst_pairwise_cpp, 10},
+    {"_pgacmdr_na_dc_pairwise_cpp", (DL_FUNC) &_pgacmdr_na_dc_pairwise_cpp, 10},
     {NULL, NULL, 0}
 };
 
