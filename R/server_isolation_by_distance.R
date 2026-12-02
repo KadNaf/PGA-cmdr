@@ -359,7 +359,7 @@ server_isolation_by_distance <- function(id, rv) {
       reg_hi  <- .fit_line(y_hi,  x)
 
       nbnem <- function(reg) {
-        b <- round(reg$slope, 6)
+        b <- signif(reg$slope, 6)   # signif, not round: a slope on raw metres is ~1e-7
         if (is.na(b) || b == 0) return(c(b = b, Nb = NA_real_))
         Nb <- 1 / b
         c(b = b, Nb = round(Nb, 2))
@@ -788,12 +788,8 @@ server_isolation_by_distance <- function(id, rv) {
 
         y  <- suppressWarnings(as.numeric(df[[ycol]]))
         sc <- derive_scales(xcol)
-        # Pearson r / Spearman rho: a geographic-distance-looking column
-        # (raw or already-logged) is tested on the log scale automatically,
-        # behind the scenes, matching the conventional 2D isolation-by-
-        # distance model; any other (non-distance) column is used as-is.
-        # Rousset's 1D/2D force raw/ln(X) regardless of this.
-        base_log  <- FALSE   # Pearson/Spearman use the column exactly as picked
+        # Pearson / Spearman: the picked column on its own scale (raw if raw, ln if ln)
+        base_log  <- isTRUE(sc$looks_already_log)
         use_log   <- if (!is.na(def$force_log)) def$force_log else base_log
         calc_stat <- def$calc
 
