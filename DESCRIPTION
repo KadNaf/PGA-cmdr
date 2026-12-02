@@ -31,7 +31,8 @@ Description:
     using the regression of Rousset (1997) <doi:10.1093/genetics/145.4.1219> and a Mantel test. 
     Confidence intervals are obtained by bootstrap over individuals, sub-samples or
     loci, and p-values by Monte Carlo permutation, computed in parallel in
-    C++ via 'Rcpp' and 'OpenMP'. All computations run locally and no data leave the user's computer.
+    C++ via 'Rcpp' and 'OpenMP'. All computations run locally and no data
+    leave the user's computer.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends:

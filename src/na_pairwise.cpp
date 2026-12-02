@@ -111,7 +111,7 @@ static inline double cs_dist(const double *fi, const double *fj, int A, int P,
   }
   if (ina && rdi > 0 && rdj > 0) csprod += std::sqrt(rdi * rdj);
   if (csprod > 1.0) return NA_REAL;
-  return (2.0 / M_PI) * std::sqrt(2.0 * (1.0 - csprod));
+  return (2.0 / 3.14159265358979323846) * std::sqrt(2.0 * (1.0 - csprod));
 }
 
 // [[Rcpp::export]]

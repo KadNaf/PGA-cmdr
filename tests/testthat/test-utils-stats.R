@@ -229,3 +229,12 @@ test_that("a new dataset resets the downstream state (results, tick, dataset id)
     expect_equal(rv$dataset_id, 2L)
   })
 })
+
+test_that("pga_legend() and pga_refs() work for every kind of output file", {
+  kinds <- eval(formals(pga_legend)$kind)
+  for (k in kinds) {
+    expect_type(pga_legend(k), "character")
+    expect_true(length(pga_legend(k)) >= 1L)
+  }
+  for (k in eval(formals(pga_refs)$kind)) expect_type(pga_refs(k), "character")
+})

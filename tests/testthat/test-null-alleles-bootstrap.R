@@ -12,7 +12,7 @@ load_na_env <- function() {
   }
   b <- NULL; for (e in ex) { b <- find_body(e); if (!is.null(b)) break }
   want <- c("em_freena", "weir_components_allele", "compute_fst_global_full",
-            "compute_fst_pairwise", "compute_dc_pairwise", "cs_distance", "make_ina_freq",
+            "compute_fst_pairwise", "compute_dc_pairwise", ".na_flat_inputs", "cs_distance", "make_ina_freq",
             "boot_indiv_na", "summarise_boot_indiv", "%||%")
   env <- new.env(parent = asNamespace("pgacmdr"))
   for (s in as.list(b[[3]])[-1]) {
