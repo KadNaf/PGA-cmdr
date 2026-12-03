@@ -1135,6 +1135,15 @@ detect_columns_auto <- function(df, missing_info) {
   )
 }
 
+# 9, 99, 999 (and the genotype forms 9/9, 99/99, 999/999, 999999) are reserved for null
+# alleles in the Null Alleles and IBD modules: they cannot be used as code for missing data.
+is_reserved_missing_code <- function(x) {
+  if (is.null(x) || !length(x)) return(FALSE)
+  s <- gsub("[[:space:]]", "", as.character(x)[1])
+  if (is.na(s)) return(FALSE)
+  grepl("^(9|99|999)([/_-](9|99|999))?$", s) || identical(s, "999999")
+}
+
 normalize_missing_code <- function(x) {
   # Default
   if (is.null(x) || length(x) == 0) x <- ""

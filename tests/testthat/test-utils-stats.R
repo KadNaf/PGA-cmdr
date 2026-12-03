@@ -238,3 +238,11 @@ test_that("pga_legend() and pga_refs() work for every kind of output file", {
   }
   for (k in eval(formals(pga_refs)$kind)) expect_type(pga_refs(k), "character")
 })
+
+test_that("codes reserved for null alleles are refused as missing-data code", {
+  for (x in c("9", "99", "999", "9/9", "99/99", "999/999", "999-999", "999999", " 999 "))
+    expect_true(pgacmdr:::is_reserved_missing_code(x), info = x)
+  for (x in c("0", "NA", "-9", "-99", "", "0/0", "NaN", "9999", "199", "90", NA_character_))
+    expect_false(pgacmdr:::is_reserved_missing_code(x), info = as.character(x))
+  expect_false(pgacmdr:::is_reserved_missing_code(NULL))
+})

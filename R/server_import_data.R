@@ -31,6 +31,13 @@ server_import_data <- function(id, rv) {
       # -------------------------#
       # Missing handling in duckDB
       # -------------------------#
+      if (is_reserved_missing_code(missing_code)) {
+        shinyalert::shinyalert(
+          "Error",
+          "Codes 9, 99, 999 (and 999999) are reserved for null alleles in the Null Alleles and IBD modules. Missing data must be coded 0, NA or -9.",
+          type = "error")
+        return(invisible(FALSE))
+      }
       miss_info   <- normalize_missing_code(missing_code)
       missing_set <- miss_info$miss_set
       
