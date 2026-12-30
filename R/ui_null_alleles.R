@@ -76,6 +76,12 @@ null_alleles_UI <- function(id) {
           )
         ),
 
+        tags$div(style = "display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0;",
+          tags$span(style = "font-weight:600;", "All loci:"),
+          actionButton(ns("set_all_0"), "0", class = "btn btn-sm btn-default"),
+          actionButton(ns("set_all_999999"), "999999", class = "btn btn-sm btn-default")
+        ),
+
         uiOutput(ns("locus_coding_ui")),
 
         tags$hr(),
